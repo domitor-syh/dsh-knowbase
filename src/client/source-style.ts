@@ -31,6 +31,11 @@ export const SOURCE_CSS = `
 [data-clock=end] > .kb-source-action { order: 1; }
 [data-clock=end]:has(> .kb-source-action) > span:last-child,
 [data-clock=end]:has(> [data-slot="conversation.chat.assistant-actions"] > .kb-source-action) > span:last-child { order: 2; }
+/* 0.2.3-alpha.2 wraps every list-slot winner in a [data-slot-item] root that
+   uses display: contents, so the same contribution is one level deeper. Both
+   shapes are listed because the plugin still supports the earlier releases. */
+[data-clock=end] > [data-slot="conversation.chat.assistant-actions"] > [data-slot-item] > .kb-source-action { order: 1; }
+[data-clock=end]:has(> [data-slot="conversation.chat.assistant-actions"] > [data-slot-item] > .kb-source-action) > span:last-child { order: 2; }
 `
 
 export function installSourceStyle(ctx: Context): void {

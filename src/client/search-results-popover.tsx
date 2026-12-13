@@ -22,7 +22,9 @@ export function searchResultsPosition(
 
 /** Nonmodal results: the surrounding page remains usable and never moves. */
 export function SearchResultsPopover({ anchor, onClose, children }: {
-  anchor: React.RefObject<HTMLDivElement>
+  // React 19 types make `useRef<T>(null)` a ref object that may still be null,
+  // so the anchor accepts the current ref shape instead of a non-null one.
+  anchor: React.RefObject<HTMLDivElement | null>
   onClose: () => void
   children: React.ReactNode
 }): React.ReactElement | null {

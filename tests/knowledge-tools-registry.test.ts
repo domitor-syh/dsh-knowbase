@@ -13,7 +13,10 @@ import { createMemoryVaultFs } from '../src/vault-fs.ts'
 /** Real Cordis and tool registry; no profile, live Host or actual disk vault. */
 async function fixture() {
   const root = new Context()
-  new SystemPrompt(root, {})
+  new SystemPrompt(root, {
+    personaPrefix: { get: () => '' },
+    personaSuffix: { get: () => '' },
+  })
   new ToolRuntime(root)
   const vaultRoot = path.resolve('knowledge-registry-fixture')
   const service = new KnowbaseService(new MemoryStore(), createMemoryVaultFs(vaultRoot), vaultRoot)
@@ -35,10 +38,24 @@ async function fixture() {
   })
   await owner.await()
   const tools = root.tools
-  // 0.2.2-rc.3 moved batch scheduling into the executor, so the registry no longer
-  // offers a single-call `execute`. Drive the shared pipeline directly: it is the
-  // same prepare, dispatch, and settlement path every executor schedules with.
-  const pipeline = new ToolExecutionPipeline(root)
+  // 0.3.0 routes registrations through a selected root registry, so this fixture
+  // installs a read-only root and hands the same view to the shared pipeline as
+  // its execution source. The pipeline is still the path every executor uses.
+  type ToolEntries = { get(name: string, scope?: object): unknown; getAll(scope?: object): readonly unknown[] }
+  let entries: ToolEntries | undefined
+  const registry = {
+    register: (tool: never) => tools.register(tool),
+    include(view: ToolEntries) {
+      entries = view
+      return () => { entries = undefined }
+    },
+    get: (name: string, scope?: object) => entries?.get(name, scope) as never,
+    getAll: (scope?: object) => (entries?.getAll(scope) ?? []) as never,
+  }
+  tools.setRoot(registry as never)
+  const pipeline = new ToolExecutionPipeline(root, {
+    get: (name, scope) => registry.get(name, scope) as never,
+  })
   let calls = 0
   async function execute(name: string, args: unknown, agentId: string | null = 'session-a', signal = new AbortController().signal) {
     const prepared = await pipeline.prepare({
@@ -62,8 +79,8 @@ describe('knowledge tools with the real Host tool registry', () => {
   it('registers all raw input/output schemas, including integer and open output properties', async () => {
     const f = await fixture()
     try {
-      expect(f.tools.schemas().map(schema => schema.name)).toEqual(expect.arrayContaining(['kb_list', 'kb_search', 'kb_read', 'kb_stats', 'kb_propose_text']))
-      expect(f.tools.schemas()).toHaveLength(5)
+      expect(f.tools.getAll().map(schema => schema.name)).toEqual(expect.arrayContaining(['kb_list', 'kb_search', 'kb_read', 'kb_stats', 'kb_propose_text']))
+      expect(f.tools.getAll()).toHaveLength(5)
       for (const name of ['kb_list', 'kb_search', 'kb_read', 'kb_stats', 'kb_propose_text']) {
         const def = f.tools.get(name)!
         expect(def).toBeDefined()
@@ -152,13 +169,15 @@ describe('knowledge tools with the real Host tool registry', () => {
       expect(f.tools.get('kb_list')).toBeDefined()
       expect(f.tools.get('kb_list')).not.toBe(before)
       await f.owner.dispose()
-      expect(f.tools.schemas()).toEqual([])
+      expect(f.tools.getAll()).toEqual([])
       expect(f.tools.get('kb_list')).toBeUndefined()
       installKnowledgeTools(f.root, f.deps)
-      expect(f.tools.schemas()).toHaveLength(5)
+      expect(f.tools.getAll()).toHaveLength(5)
       await f.root.fiber.dispose()
-      expect(f.tools.get('kb_list')).toBeUndefined()
-      expect(f.tools.schemas()).toEqual([])
+      // Disposing the root context unloads the selected registry, so a lookup
+      // now reports that no registry is available instead of answering empty.
+      expect(() => f.tools.get('kb_list')).toThrow()
+      expect(() => f.tools.getAll()).toThrow()
     } finally { await f.root.fiber.dispose() }
   })
 })
